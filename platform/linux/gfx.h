@@ -24,11 +24,11 @@ typedef uint32_t gfx_color; /* 0xRRGGBB */
 /* Strictly monochrome Novation Peak-inspired OLED palette */
 #define OLED_BG      0x050708u  /* deep matte OLED black */
 #define OLED_PANEL   0x0B0F12u  /* recessed OLED panel */
-#define OLED_WELL    0x0E1317u  /* bar/graph track */
-#define OLED_DIM     0x232B30u  /* hairline borders, inactive grid */
-#define OLED_MID     0x58666Eu  /* secondary labels, ticks */
-#define OLED_TEXT    0xB6C6CEu  /* standard crisp OLED phosphor text */
-#define OLED_BRIGHT  0xEEF8FFu  /* active value, cursor, waveforms */
+#define OLED_WELL    0x10161Au  /* bar/graph track */
+#define OLED_DIM     0x323E46u  /* hairline borders, inactive grid */
+#define OLED_MID     0x8598A3u  /* secondary labels, ticks */
+#define OLED_TEXT    0xE0ECF4u  /* standard crisp OLED phosphor text */
+#define OLED_BRIGHT  0xFFFFFFu  /* active value, cursor, waveforms */
 #define OLED_INV_FG  0x050708u  /* text on inverted highlight bar */
 
 enum { FONT_BIG = 0, FONT_SMALL = 1 };

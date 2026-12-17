@@ -108,6 +108,9 @@ static int key_to_btn(SDL_Keycode k)
     case SDLK_BACKSPACE: case SDLK_RSHIFT: return BTN_SELECT;
     case SDLK_RETURN: case SDLK_SPACE: return BTN_START;
     case SDLK_ESCAPE: return BTN_MENU;
+    case SDLK_VOLUMEUP: return BTN_VOLUP;
+    case SDLK_VOLUMEDOWN: return BTN_VOLDOWN;
+    case SDLK_MUTE: case SDLK_AUDIOMUTE: return BTN_MUTE;
     default: return -1;
     }
 }
@@ -227,7 +230,7 @@ void input_update(input_state* st)
     now = SDL_GetTicks();
     for (i = 0; i < BTN_COUNT; ++i) {
         const int h = kb[i] || pad[i] || joy[i] || inj[i];
-        const int repeatable = i <= BTN_RIGHT;
+        const int repeatable = (i <= BTN_RIGHT) || i == BTN_VOLUP || i == BTN_VOLDOWN;
         st->held[i] = h;
         st->pressed[i] = 0;
         st->released[i] = 0;

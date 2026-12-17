@@ -73,9 +73,13 @@ typedef struct {
     int               max_poly;       /* 1..16 (default 6 in eco) */
     volatile int      midi_channel;   /* 0 = OMNI, 1..16 */
     int               confirm_south;  /* 0 = Nintendo A-east, 1 = Xbox A-south */
-    int               scanlines;      /* 1 = subtle OLED scanlines */
+    int               scanlines;      /* 0 = crisp (default), 1 = subtle native scanlines */
     int               running;
     int               dirty_audio;    /* request audio reopen */
+    volatile float    sys_gain;       /* 0.0..1.0 hardware volume multiplier */
+    int               sys_vol_pct;    /* 0..100 integer display */
+    int               sys_muted;
+    int               sys_vol_file_last; /* last read /tmp/system/set_volume (-1 if unset) */
 
     /* UI state */
     int               page;
@@ -134,6 +138,7 @@ void app_unlock_audio(rmp_app* app);
 void app_toast(rmp_app* app, const char* msg, double sec);
 void app_load_preset(rmp_app* app, int idx);
 void app_save_settings(const rmp_app* app);
+void app_set_sys_volume(rmp_app* app, int pct, int show_toast);
 void app_save_sequences(const rmp_app* app);
 void app_load_sequences(rmp_app* app);
 void seq_init_defaults(rmp_app* app);

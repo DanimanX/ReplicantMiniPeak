@@ -1187,6 +1187,19 @@ void ui_update(rmp_app* app, const input_state* in, double now)
         return;
     }
 
+    if (in->pressed[BTN_VOLUP]) {
+        app->sys_muted = 0;
+        app_set_sys_volume(app, app->sys_vol_pct + 5, 1);
+    }
+    if (in->pressed[BTN_VOLDOWN]) {
+        app->sys_muted = 0;
+        app_set_sys_volume(app, app->sys_vol_pct - 5, 1);
+    }
+    if (in->pressed[BTN_MUTE]) {
+        app->sys_muted = !app->sys_muted;
+        app_set_sys_volume(app, app->sys_vol_pct, 1);
+    }
+
     if (app->naming) {
         update_naming(app, in);
         return;

@@ -454,7 +454,9 @@ static void seq_process_block(rmp_app* app, size_t frames)
 static void audio_callback(void* userdata, Uint8* stream, int len)
 {
     rmp_app* app = (rmp_app*)userdata;
+    int16_t* pcm = (int16_t*)stream;
     size_t frames = (size_t)len / (sizeof(int16_t) * 2);
+    float g = app->sys_gain;
     if (app->seq_on) {
         if (app->arp_was_on) { arp_release_active(app); app->arp_was_on = 0; }
         seq_process_block(app, frames);
@@ -462,7 +464,14 @@ static void audio_callback(void* userdata, Uint8* stream, int len)
         if (app->seq_was_on) { seq_release_active(app); app->seq_was_on = 0; }
         arp_process_block(app, frames);
     }
-    rmp_render_s16(app->synth, (int16_t*)stream, frames);
+    rmp_render_s16(app->synth, pcm, frames);
+    if (g <= 0.0001f) {
+        memset(pcm, 0, frames * sizeof(int16_t) * 2);
+    } else if (g < 0.999f) {
+        size_t i, n = frames * 2;
+        for (i = 0; i < n; ++i)
+            pcm[i] = (int16_t)((float)pcm[i] * g);
+    }
 }
 
 static int open_audio(rmp_app* app)
@@ -523,6 +532,44 @@ static void load_settings(rmp_app* app, int* last_preset)
             app->arp_bpm = v;
         else if (sscanf(line, "preset=%d", &v) == 1 && v >= 0)
             *last_preset = v;
+    }
+    fclose(f);
+}
+
+void app_set_sys_volume(rmp_app* app, int pct, int show_toast)
+{
+    char msg[48];
+    if (!app) return;
+    if (pct < 0) pct = 0;
+    if (pct > 100) pct = 100;
+    app->sys_vol_pct = pct;
+    if (app->sys_muted || pct == 0) {
+        app->sys_gain = 0.0f;
+    } else {
+        float x = (float)pct / 100.0f;
+        app->sys_gain = x * sqrtf(x); /* gentle perceptual curve */
+    }
+    if (show_toast) {
+        if (app->sys_muted || pct == 0)
+            snprintf(msg, sizeof(msg), "VOLUME: MUTED");
+        else
+            snprintf(msg, sizeof(msg), "VOLUME: %d%%", pct);
+        app_toast(app, msg, 1.2);
+    }
+}
+
+/* Poll TrimUI / Spruce /tmp/system/set_volume (0..20) when present */
+static void poll_sys_volume_file(rmp_app* app, int show_toast)
+{
+    FILE* f = fopen("/tmp/system/set_volume", "r");
+    int v = -1;
+    if (!f) return;
+    if (fscanf(f, "%d", &v) == 1 && v >= 0 && v <= 20) {
+        if (v != app->sys_vol_file_last) {
+            app->sys_vol_file_last = v;
+            app->sys_muted = (v == 0);
+            app_set_sys_volume(app, v * 5, show_toast);
+        }
     }
     fclose(f);
 }
@@ -731,8 +778,11 @@ int main(int argc, char** argv)
     app.buffer_frames = 256;
     app.eco_mode = 1;
     app.max_poly = 6;
-    app.scanlines = 1;
+    app.scanlines = 0;
     app.running = 1;
+    app.sys_gain = 1.0f;
+    app.sys_vol_pct = 100;
+    app.sys_vol_file_last = -1;
     app.preview_note = -1;
     app.play_octave = 3;
     app.play_key = 0;
@@ -811,6 +861,7 @@ int main(int argc, char** argv)
     }
 
     input_init(app.confirm_south);
+    poll_sys_volume_file(&app, 0);
     open_audio(&app);
     midi_linux_start(app.synth, &app.midi_channel);
 
@@ -818,6 +869,11 @@ int main(int argc, char** argv)
         Uint32 t0 = SDL_GetTicks();
         double now = (double)t0 * 0.001;
         int pc;
+        static Uint32 last_vol_poll = 0;
+        if (t0 - last_vol_poll >= 120) {
+            last_vol_poll = t0;
+            poll_sys_volume_file(&app, 1);
+        }
 
         input_update(&in);
         if (in.quit) {

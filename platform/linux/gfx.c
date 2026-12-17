@@ -14,7 +14,9 @@ int gfx_w = GFX_W_MIN;
 static SDL_Window*   win;
 static SDL_Renderer* ren;
 static SDL_Texture*  target;
+static SDL_Texture*  sharp_tex; /* 2x integer prescale for crisp non-integer output (e.g. 480p -> 720p) */
 static SDL_Texture*  scan_tex;
+static int           want_scanlines;
 static SDL_Texture*  font_tex[2];
 static const int     font_w[2] = { RX_FONT16_W, RX_FONT12_W };
 static const int     font_h[2] = { RX_FONT16_H, RX_FONT12_H };
@@ -69,7 +71,7 @@ static int width_for(int w, int h)
     if (w <= 0 || h <= 0 || w < h)
         return GFX_W_MIN;
     lw = (int)((double)GFX_H * w / h + 0.5);
-    lw &= ~1;
+    if (lw & 1) lw++;
     return lw < GFX_W_MIN ? GFX_W_MIN : (lw > GFX_W_MAX ? GFX_W_MAX : lw);
 }
 
@@ -117,7 +119,14 @@ int gfx_init(int fullscreen, int scale, int width)
         fprintf(stderr, "render target: %s\n", SDL_GetError());
         return 0;
     }
-    scan_tex = make_scanlines(GFX_H);
+    /* Create 2x prescale target with linear downscale only when output is non-integer (e.g. 1280x720) */
+    if (w != gfx_w && h != GFX_H && ((w % gfx_w) != 0 || (h % GFX_H) != 0)) {
+        SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "1");
+        sharp_tex = SDL_CreateTexture(ren, SDL_PIXELFORMAT_ARGB8888, SDL_TEXTUREACCESS_TARGET,
+                                      GFX_W * 2, GFX_H * 2);
+        SDL_SetHint(SDL_HINT_RENDER_SCALE_QUALITY, "0");
+    }
+    scan_tex = make_scanlines(h > GFX_H ? h : GFX_H);
     font_tex[0] = make_font(&rx_font16[0][0], RX_FONT16_W, RX_FONT16_H);
     font_tex[1] = make_font(&rx_font12[0][0], RX_FONT12_W, RX_FONT12_H);
     SDL_ShowCursor(fullscreen ? SDL_DISABLE : SDL_ENABLE);
@@ -129,11 +138,13 @@ void gfx_shutdown(void)
     if (font_tex[0]) SDL_DestroyTexture(font_tex[0]);
     if (font_tex[1]) SDL_DestroyTexture(font_tex[1]);
     if (scan_tex) SDL_DestroyTexture(scan_tex);
+    if (sharp_tex) SDL_DestroyTexture(sharp_tex);
     if (target) SDL_DestroyTexture(target);
     if (ren) SDL_DestroyRenderer(ren);
     if (win) SDL_DestroyWindow(win);
     font_tex[0] = font_tex[1] = NULL;
     scan_tex = NULL;
+    sharp_tex = NULL;
     target = NULL;
     ren = NULL;
     win = NULL;
@@ -156,10 +167,7 @@ void gfx_begin(gfx_color clear)
 
 void gfx_scanlines(int enabled)
 {
-    if (enabled && scan_tex) {
-        SDL_Rect dst = { 0, 0, GFX_W, GFX_H };
-        SDL_RenderCopy(ren, scan_tex, NULL, &dst);
-    }
+    want_scanlines = enabled ? 1 : 0;
 }
 
 void gfx_end(void)
@@ -167,6 +175,12 @@ void gfx_end(void)
     int ww, wh;
     SDL_Rect dst;
     float s;
+
+    if (sharp_tex) {
+        SDL_SetRenderTarget(ren, sharp_tex);
+        SDL_SetRenderDrawBlendMode(ren, SDL_BLENDMODE_NONE);
+        SDL_RenderCopy(ren, target, NULL, NULL);
+    }
 
     SDL_SetRenderTarget(ren, NULL);
     SDL_SetRenderDrawColor(ren, 0, 0, 0, 255);
@@ -176,11 +190,16 @@ void gfx_end(void)
     s = (float)ww / GFX_W;
     if ((float)wh / GFX_H < s)
         s = (float)wh / GFX_H;
-    dst.w = (int)(GFX_W * s);
-    dst.h = (int)(GFX_H * s);
+    dst.w = (int)(GFX_W * s + 0.5f);
+    dst.h = (int)(GFX_H * s + 0.5f);
     dst.x = (ww - dst.w) / 2;
     dst.y = (wh - dst.h) / 2;
-    SDL_RenderCopy(ren, target, NULL, &dst);
+    SDL_RenderCopy(ren, sharp_tex ? sharp_tex : target, NULL, &dst);
+
+    /* Apply scanlines at native output resolution so they never alias at 1.5x scale */
+    if (want_scanlines && scan_tex) {
+        SDL_RenderCopy(ren, scan_tex, NULL, &dst);
+    }
     SDL_RenderPresent(ren);
 }
 
