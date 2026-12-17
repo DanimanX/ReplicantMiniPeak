@@ -1,10 +1,6 @@
-# ReplicantMiniPeak v0.1.1
+# ReplicantMiniPeak v0.1.2
 
-## What's New
+## Bug Fixes
 
-- **Dedicated `SEQ` Page (16-Step Sequencer):**
-  - **4 persistent patterns** (`P1..P4`, saved automatically to `sequences.cfg` on exit and on settings edit), pre-loaded with a driving C-minor synth bassline (`P1`) and a polyphonic chord progression (`P2`).
-  - **Per-step editing:** note (`C1..C7`, ±1 semitone or ±1 octave), gate (`ON/OFF`), `ACCENT`, `TIE/LEGATO` (with visual horizontal tie bridges), and optional **chord voicing** (`NOTE`, `MIN`, `MAJ`, `MIN7`, `MAJ7`, `SUS2`, `5TH`).
-  - **Pattern & transport controls:** `PAT`, `BPM` (`50..220`), `LEN` (`1..16`), `SWG` (`50..75%`), `GATE` (`20..95%`), `GEN` (musical minor-scale random pattern generator), and `CLR`.
-  - **Sample-accurate playback** driven inside the SDL audio callback via the lock-free `arp_ring` event queue, with an updated 8-tab monochrome OLED layout (`PLAY | SEQ | OSC | FLT | ENV | LFO | FX | PATCH`) and live pitch-bar visualization.
-- Updated `docs/CONTROLS.md`, `README.md`, and regenerated all 640×480 OLED screenshots and animated tour GIF.
+- **Fixed immediate exit on ARM64 handhelds:** `input_state in` in `main.c` was left uninitialized on the stack; because `input_update()` only sets `st->quit = 1` on `SDL_QUIT` without clearing it, non-zero stack memory caused the main loop to exit immediately on frame 0 after initializing video, firmware, audio, and controller input.
+- Reduced UI target frame cap from 60 fps (`16 ms`) to 40 fps (`25 ms`), matching `ReplicantX0X` to leave extra CPU headroom for the audio thread on Cortex-A53/A55 handhelds.

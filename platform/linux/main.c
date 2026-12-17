@@ -715,6 +715,7 @@ int main(int argc, char** argv)
 {
     rmp_app app;
     input_state in;
+    memset(&in, 0, sizeof(in));
     int fullscreen = 0, scale = 1, width = 0;
     int eco_override = -1;
     int last_preset = 3; /* GLASS PAD */
@@ -844,8 +845,8 @@ int main(int argc, char** argv)
 
         {
             Uint32 dt = SDL_GetTicks() - t0;
-            if (dt < 16)
-                SDL_Delay(16 - dt);
+            if (dt < 25)
+                SDL_Delay(25 - dt);
         }
     }
 
