@@ -19,7 +19,7 @@
 #endif
 
 static const char* PAGE_NAMES[PAGE_COUNT] = {
-    "PLAY", "OSC", "FLT", "ENV", "LFO", "FX", "PATCH"
+    "PLAY", "SEQ", "OSC", "FLT", "ENV", "LFO", "FX", "PATCH"
 };
 
 static const char* ARP_MODE_NAMES[ARP_MODE_COUNT] = {
@@ -269,6 +269,8 @@ static void draw_footer(const rmp_app* app, double now)
         hint = "PLACE NOVATION PEAK .SYX IN firmware/   PRESS A TO RESCAN   MENU QUIT";
     else if (app->page == PAGE_PLAY)
         hint = "L1/R1 PAGE  D-PAD KEY/MACRO  A PLAY/EDIT  L2/R2 OCT  Y FOCUS  START ARP  SEL PATCH+";
+    else if (app->page == PAGE_SEQ)
+        hint = "L1/R1 PAGE  L/R STEP  U/D NOTE  A ON/OFF  B ACC  Y TIE  L2/R2 CHORD  SEL CFG  START PLAY";
     else if (app->page == PAGE_LFO)
         hint = "L1/R1 PAGE  SELECT: LFO / MOD MATRIX  A+L/R EDIT  Y+L/R FINE  X NOTE  MENU QUIT";
     else if (app->page == PAGE_PATCH)
@@ -471,7 +473,192 @@ static void draw_page_play(const rmp_app* app)
     }
 }
 
-/* ---------- Page 1: OSC (3 NCOs + wavetable preview + MIX) ---------- */
+/* ---------- Page 1: SEQ (16-step polyphonic-chord sequencer) ---------- */
+
+static const char* SEQ_CHORD_SHORT[CHORD_COUNT + 1] = {
+    ".", "m", "M", "m7", "M7", "s2", "5"
+};
+static const char* SEQ_CHORD_LONG[CHORD_COUNT + 1] = {
+    "NOTE", "MIN", "MAJ", "MIN7", "MAJ7", "SUS2", "5TH"
+};
+
+static void draw_page_seq(const rmp_app* app)
+{
+    int pad = 10, top = 66;
+    int bw = GFX_W - pad * 2;
+    int pidx = app->seq_pat % RMP_SEQ_PATTERNS;
+    const rmp_seq_pattern* pat = &app->seq_pats[pidx];
+    int cur = app->cursor[PAGE_SEQ] & 15;
+    int i;
+
+    /* Top pattern & transport settings bar */
+    oled_box(pad, top, bw, 56, "PATTERN & TRANSPORT", app->seq_focus == 1);
+    {
+        const char* labels[7] = { "PAT", "BPM", "LEN", "SWG", "GATE", "GEN", "CLR" };
+        char vals[7][16];
+        int cw = (bw - 20) / 7;
+        snprintf(vals[0], sizeof(vals[0]), "%d/%d", pidx + 1, RMP_SEQ_PATTERNS);
+        snprintf(vals[1], sizeof(vals[1]), "%d", (int)app->arp_bpm);
+        snprintf(vals[2], sizeof(vals[2]), "%u", pat->length);
+        snprintf(vals[3], sizeof(vals[3]), "%u%%", pat->swing);
+        snprintf(vals[4], sizeof(vals[4]), "%u%%", pat->gate);
+        snprintf(vals[5], sizeof(vals[5]), "ROLL");
+        snprintf(vals[6], sizeof(vals[6]), "WIPE");
+
+        for (i = 0; i < 7; ++i) {
+            int cx = pad + 10 + i * cw;
+            int w = cw - 6;
+            int sel = (app->seq_focus == 1 && app->seq_cfg_col == i);
+            gfx_fill(cx, top + 16, w, 30, sel ? OLED_BRIGHT : OLED_BG);
+            gfx_rect(cx, top + 16, w, 30, sel ? OLED_BRIGHT : OLED_DIM);
+            gfx_text_center(cx + w / 2, top + 19, FONT_SMALL, sel ? OLED_INV_FG : OLED_MID, labels[i]);
+            gfx_text_center(cx + w / 2, top + 31, FONT_SMALL, sel ? OLED_INV_FG : OLED_BRIGHT, vals[i]);
+        }
+    }
+
+    /* Main 16-step pitch & gate grid */
+    oled_box(pad, top + 68, bw, 236, "16-STEP SEQUENCER", app->seq_focus == 0);
+    {
+        int gx = pad + 38;
+        int gw = bw - 48;
+        int col_w = gw / 16;
+        int hdr_y = top + 84;
+        int bar_y = top + 106;
+        int bar_h = 112;
+        int note_y = top + 224;
+        int chd_y  = top + 240;
+        int on_y   = top + 256;
+        int acc_y  = top + 271;
+        int tie_y  = top + 286;
+        int len = pat->length < 1 ? 1 : (pat->length > 16 ? 16 : pat->length);
+
+        /* Status pill on top-right of sequencer box */
+        {
+            char stxt[32];
+            snprintf(stxt, sizeof(stxt), "%s  %02d/%02d",
+                     app->seq_on ? "RUN " : "STOP",
+                     (int)app->seq_step + 1, len);
+            gfx_fill(pad + bw - 102, top + 63, 94, 12, app->seq_on ? OLED_BRIGHT : OLED_BG);
+            if (!app->seq_on) gfx_rect(pad + bw - 102, top + 63, 94, 12, OLED_DIM);
+            gfx_text_center(pad + bw - 55, top + 63, FONT_SMALL,
+                            app->seq_on ? OLED_INV_FG : OLED_MID, stxt);
+        }
+
+        /* Left row legends */
+        gfx_text(pad + 10, bar_y + 2,          FONT_SMALL, OLED_MID, "C5");
+        gfx_text(pad + 10, bar_y + bar_h / 2 - 5, FONT_SMALL, OLED_MID, "C3");
+        gfx_text(pad + 10, bar_y + bar_h - 12, FONT_SMALL, OLED_MID, "C1");
+        gfx_text(pad + 10, note_y, FONT_SMALL, OLED_MID, "NOTE");
+        gfx_text(pad + 10, chd_y,  FONT_SMALL, OLED_MID, "CHD");
+        gfx_text(pad + 10, on_y,   FONT_SMALL, OLED_MID, "ON");
+        gfx_text(pad + 10, acc_y,  FONT_SMALL, OLED_MID, "ACC");
+        gfx_text(pad + 10, tie_y,  FONT_SMALL, OLED_MID, "TIE");
+
+        /* Pitch guide lines */
+        gfx_dashed_hline(gx, bar_y, gw, OLED_DIM);
+        gfx_dashed_hline(gx, bar_y + bar_h / 4, gw, OLED_DIM);
+        gfx_dashed_hline(gx, bar_y + bar_h / 2, gw, OLED_DIM);
+        gfx_dashed_hline(gx, bar_y + 3 * bar_h / 4, gw, OLED_DIM);
+        gfx_hline(gx, bar_y + bar_h, gw, OLED_DIM);
+
+        for (i = 0; i < 16; ++i) {
+            int cx = gx + i * col_w;
+            int w = col_w - 3;
+            const rmp_seq_step* st = &pat->steps[i];
+            int in_len = (i < len);
+            int sel = (app->seq_focus == 0 && cur == i);
+            int play = (app->seq_on && app->seq_step == i && in_len);
+            char sn[4], nn[8];
+            int norm_note;
+            int bh, by;
+
+            /* 4-beat group separator */
+            if (i > 0 && (i & 3) == 0)
+                gfx_dashed_vline(cx - 2, hdr_y, tie_y + 12 - hdr_y, OLED_DIM);
+
+            /* Step selection highlight frame */
+            if (sel)
+                gfx_rect(cx - 1, hdr_y - 1, w + 2, tie_y + 14 - hdr_y, OLED_BRIGHT);
+
+            /* Step number header */
+            snprintf(sn, sizeof(sn), "%02d", i + 1);
+            if (play) {
+                gfx_fill(cx, hdr_y, w, 14, OLED_BRIGHT);
+                gfx_text_center(cx + w / 2, hdr_y + 1, FONT_SMALL, OLED_INV_FG, sn);
+            } else {
+                gfx_fill(cx, hdr_y, w, 14, (i & 3) == 0 ? OLED_WELL : OLED_BG);
+                gfx_text_center(cx + w / 2, hdr_y + 1, FONT_SMALL,
+                                in_len ? (sel ? OLED_BRIGHT : OLED_MID) : OLED_DIM, sn);
+            }
+
+            /* Pitch bar (MIDI 24..72 maps across bar_h; clamped 24..96) */
+            norm_note = (int)st->note - 24;
+            if (norm_note < 0) norm_note = 0;
+            if (norm_note > 60) norm_note = 60;
+            bh = 8 + norm_note * (bar_h - 10) / 60;
+            by = bar_y + bar_h - bh;
+
+            if (st->active && in_len) {
+                gfx_fill(cx + 2, by, w - 4, bh, (play || sel) ? OLED_BRIGHT : OLED_TEXT);
+                if (st->accent)
+                    gfx_fill(cx + 1, by - 3, w - 2, 3, OLED_BRIGHT);
+                if (st->tie && i < len - 1)
+                    gfx_fill(cx + w - 2, by + 2, 5, 4, OLED_BRIGHT);
+            } else if (in_len) {
+                gfx_rect(cx + 2, by, w - 4, 6, sel ? OLED_MID : OLED_DIM);
+            } else {
+                gfx_hline(cx + 3, bar_y + bar_h - 2, w - 6, OLED_DIM);
+            }
+
+            /* Note text */
+            if (st->active && in_len)
+                format_note(st->note, nn, sizeof(nn));
+            else
+                snprintf(nn, sizeof(nn), "---");
+            gfx_text_center(cx + w / 2, note_y, FONT_SMALL,
+                            (st->active && in_len) ? (sel ? OLED_BRIGHT : OLED_TEXT) : OLED_DIM, nn);
+
+            /* Chord tag */
+            {
+                int ci = (st->chord <= CHORD_COUNT) ? st->chord : 0;
+                gfx_text_center(cx + w / 2, chd_y, FONT_SMALL,
+                                (ci > 0 && st->active && in_len) ? OLED_BRIGHT : OLED_DIM,
+                                SEQ_CHORD_SHORT[ci]);
+            }
+
+            /* ON / ACC / TIE monochrome indicator blocks */
+            gfx_fill(cx + w / 2 - 4, on_y + 2, 8, 7,
+                     (st->active && in_len) ? (play ? OLED_BRIGHT : OLED_TEXT) : OLED_DIM);
+            gfx_fill(cx + w / 2 - 4, acc_y + 2, 8, 7,
+                     (st->accent && st->active && in_len) ? OLED_BRIGHT : OLED_WELL);
+            if (!st->accent || !st->active)
+                gfx_rect(cx + w / 2 - 4, acc_y + 2, 8, 7, OLED_DIM);
+            gfx_fill(cx + w / 2 - 4, tie_y + 2, 8, 7,
+                     (st->tie && in_len) ? OLED_BRIGHT : OLED_WELL);
+            if (!st->tie)
+                gfx_rect(cx + w / 2 - 4, tie_y + 2, 8, 7, OLED_DIM);
+        }
+    }
+
+    /* Bottom step inspector */
+    oled_box(pad, top + 316, bw, 58, "STEP INSPECTOR", 0);
+    {
+        const rmp_seq_step* st = &pat->steps[cur];
+        char nn[8];
+        int ci = (st->chord <= CHORD_COUNT) ? st->chord : 0;
+        format_note(st->note, nn, sizeof(nn));
+        gfx_textf(pad + 14, top + 334, FONT_BIG, OLED_BRIGHT,
+                  "STEP %02d   %s (%u)   %s   %s   ACC:%s   TIE:%s",
+                  cur + 1, nn, st->note, SEQ_CHORD_LONG[ci],
+                  st->active ? "ON " : "OFF",
+                  st->accent ? "ON " : "OFF",
+                  st->tie ? "ON " : "OFF");
+        gfx_text(pad + 14, top + 356, FONT_SMALL, OLED_MID,
+                 "HOLD A+U/D: OCTAVE   L2/R2: VOICING   X: AUDITION   SELECT: PATTERN SETTINGS");
+    }
+}
+
+/* ---------- Page 2: OSC (3 NCOs + wavetable preview + MIX) ---------- */
 
 static void draw_page_osc(rmp_app* app)
 {
@@ -1022,14 +1209,30 @@ void ui_update(rmp_app* app, const input_state* in, double now)
     if (in->pressed[BTN_R1])
         app->page = (app->page + 1) % PAGE_COUNT;
 
-    /* Global arpeggiator toggle */
+    /* Global transport toggle (START) */
     if (in->pressed[BTN_START]) {
-        app->arp_on = app->arp_on ? 0 : 1;
-        app_toast(app, app->arp_on ? "ARPEGGIATOR ON" : "ARPEGGIATOR OFF", 1.2);
+        if (app->page == PAGE_SEQ) {
+            app->seq_on = app->seq_on ? 0 : 1;
+            if (app->seq_on) app->arp_on = 0;
+            app_toast(app, app->seq_on ? "SEQUENCER PLAYING" : "SEQUENCER STOPPED", 1.2);
+        } else if (app->page == PAGE_PLAY) {
+            app->arp_on = app->arp_on ? 0 : 1;
+            if (app->arp_on) app->seq_on = 0;
+            app_toast(app, app->arp_on ? "ARPEGGIATOR ON" : "ARPEGGIATOR OFF", 1.2);
+        } else if (app->seq_on) {
+            app->seq_on = 0;
+            app_toast(app, "SEQUENCER STOPPED", 1.2);
+        } else if (app->arp_on) {
+            app->arp_on = 0;
+            app_toast(app, "ARPEGGIATOR OFF", 1.2);
+        } else {
+            app->seq_on = 1;
+            app_toast(app, "SEQUENCER PLAYING", 1.2);
+        }
     }
 
-    /* Global audition note (X) on non-PLAY pages */
-    if (app->page != PAGE_PLAY) {
+    /* Global audition note (X) on non-PLAY/SEQ pages */
+    if (app->page != PAGE_PLAY && app->page != PAGE_SEQ) {
         if (in->pressed[BTN_X])
             start_preview(app, (app->play_octave + 1) * 12 + app->play_key);
         if (in->released[BTN_X])
@@ -1083,6 +1286,98 @@ void ui_update(rmp_app* app, const input_state* in, double now)
                 if (dx != 0) rmp_param_step(app->synth, PLAY_MACROS[*c], dx, in->held[BTN_L2]);
             }
             break;
+
+        case PAGE_SEQ: {
+            int pidx = app->seq_pat % RMP_SEQ_PATTERNS;
+            rmp_seq_pattern* pat = &app->seq_pats[pidx];
+            int* c = &app->cursor[PAGE_SEQ];
+            rmp_seq_step* st = &pat->steps[*c & 15];
+
+            if (in->pressed[BTN_SELECT]) {
+                app->seq_focus = !app->seq_focus;
+                break;
+            }
+            if (in->pressed[BTN_X])
+                start_preview(app, st->note);
+            if (in->released[BTN_X])
+                stop_preview(app);
+
+            if (app->seq_focus == 0) {
+                if (dx != 0)
+                    *c = (*c + dx + RMP_SEQ_STEPS) % RMP_SEQ_STEPS;
+                if (dy != 0) {
+                    int step_semi = in->held[BTN_A] ? 12 : 1;
+                    int n = (int)st->note - dy * step_semi;
+                    if (n < 24) n = 24;
+                    if (n > 96) n = 96;
+                    st->note = (uint8_t)n;
+                    st->active = 1;
+                }
+                if (in->pressed[BTN_A] && dy == 0)
+                    st->active = st->active ? 0 : 1;
+                if (in->pressed[BTN_B])
+                    st->accent = st->accent ? 0 : 1;
+                if (in->pressed[BTN_Y])
+                    st->tie = st->tie ? 0 : 1;
+                if (in->pressed[BTN_L2])
+                    st->chord = (uint8_t)((st->chord + CHORD_COUNT) % (CHORD_COUNT + 1));
+                if (in->pressed[BTN_R2])
+                    st->chord = (uint8_t)((st->chord + 1) % (CHORD_COUNT + 1));
+            } else {
+                int d = (dy != 0) ? -dy : (in->held[BTN_A] ? dx : 0);
+                if (!in->held[BTN_A] && dx != 0)
+                    app->seq_cfg_col = (app->seq_cfg_col + dx + 7) % 7;
+                if (d != 0 || (in->pressed[BTN_A] && app->seq_cfg_col >= 5)) {
+                    switch (app->seq_cfg_col) {
+                        case 0: /* PAT */
+                            app->seq_pat = (app->seq_pat + (d ? d : 1) + RMP_SEQ_PATTERNS) % RMP_SEQ_PATTERNS;
+                            break;
+                        case 1: { /* BPM */
+                            int b = app->arp_bpm + d * (fine ? 1 : 5);
+                            if (b < 50) b = 50;
+                            if (b > 220) b = 220;
+                            app->arp_bpm = b;
+                            break;
+                        }
+                        case 2: { /* LEN */
+                            int l = (int)pat->length + d;
+                            if (l < 1) l = 1;
+                            if (l > 16) l = 16;
+                            pat->length = (uint8_t)l;
+                            break;
+                        }
+                        case 3: { /* SWG */
+                            int sw = (int)pat->swing + d;
+                            if (sw < 50) sw = 50;
+                            if (sw > 75) sw = 75;
+                            pat->swing = (uint8_t)sw;
+                            break;
+                        }
+                        case 4: { /* GATE */
+                            int gt = (int)pat->gate + d * 5;
+                            if (gt < 20) gt = 20;
+                            if (gt > 95) gt = 95;
+                            pat->gate = (uint8_t)gt;
+                            break;
+                        }
+                        case 5: /* GEN */
+                            if (in->pressed[BTN_A] || dy != 0) {
+                                seq_generate_pattern(app, pidx);
+                                app_toast(app, "GENERATED NEW PATTERN", 1.4);
+                            }
+                            break;
+                        case 6: /* CLR */
+                            if (in->pressed[BTN_A] || dy != 0) {
+                                seq_clear_pattern(app, pidx);
+                                app_toast(app, "PATTERN CLEARED", 1.4);
+                            }
+                            break;
+                    }
+                    app_save_sequences(app);
+                }
+            }
+            break;
+        }
 
         case PAGE_OSC: {
             int* c = &app->cursor[PAGE_OSC];
@@ -1284,6 +1579,7 @@ void ui_draw(rmp_app* app, double now)
     draw_tabs(app);
     switch (app->page) {
         case PAGE_PLAY:  draw_page_play(app); break;
+        case PAGE_SEQ:   draw_page_seq(app); break;
         case PAGE_OSC:   draw_page_osc(app); break;
         case PAGE_FLT:   draw_page_flt(app); break;
         case PAGE_ENV:   draw_page_env(app); break;

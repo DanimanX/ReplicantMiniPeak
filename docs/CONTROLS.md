@@ -6,10 +6,10 @@ ReplicantMiniPeak follows the standard Nintendo-style handheld layout (Anbernic,
 
 | Button | Keyboard (Desktop) | Action |
 |---|---|---|
-| `L1` / `R1` | `Q` / `E` | Previous / next page (`PLAY`, `OSC`, `FLT`, `ENV`, `LFO`, `FX`, `PATCH`) |
-| `D-Pad` | Arrow keys | Move cursor / select key |
-| `START` | `Enter` / `Space` | Toggle built-in 16-step arpeggiator |
-| `X` (non-PLAY) | `S` / `X` | Hold to audition current note |
+| `L1` / `R1` | `Q` / `E` | Previous / next page (`PLAY`, `SEQ`, `OSC`, `FLT`, `ENV`, `LFO`, `FX`, `PATCH`) |
+| `D-Pad` | Arrow keys | Move cursor / select key or step |
+| `START` | `Enter` / `Space` | Toggle sequencer (`SEQ`) or arpeggiator (`PLAY`) |
+| `X` (non-PLAY) | `S` / `X` | Hold to audition current note / selected step |
 | `MENU` | `Escape` | Save settings and quit |
 
 ## Parameter Editing (`OSC`, `FLT`, `ENV`, `LFO`, `FX`, `SETUP`)
@@ -32,6 +32,23 @@ ReplicantMiniPeak follows the standard Nintendo-style handheld layout (Anbernic,
 | `X` | Cycle arpeggiator chord (`MIN`, `MAJ`, `MIN7`, `MAJ7`, `SUS2`, `5TH`) |
 | `SELECT` | Next preset |
 | `Left` / `Right` (Macros) | Edit focused quick macro (hold `L2` for fine) |
+
+## `SEQ` Page (16-Step Sequencer)
+
+4 persistent patterns (`P1..P4`, saved to `sequences.cfg`), each with 16 steps, per-step note (`C1..C7`), gate, accent, tie/legato, and chord voicing (`NOTE`, `MIN`, `MAJ`, `MIN7`, `MAJ7`, `SUS2`, `5TH`).
+
+| Button | Action |
+|---|---|
+| `Left` / `Right` | Select step `01..16` (or setting in Pattern Settings) |
+| `Up` / `Down` | Change selected step pitch (±1 semitone; auto-enables step) |
+| `A` + `Up` / `Down` | Change selected step pitch (±1 octave) |
+| `A` | Toggle selected step ON / OFF (or trigger `GEN` / `CLR` in settings) |
+| `B` | Toggle step **ACCENT** |
+| `Y` | Toggle step **TIE / LEGATO** |
+| `L2` / `R2` | Cycle step **CHORD** voicing (`NOTE`, `MIN`, `MAJ`, `MIN7`, `MAJ7`, `SUS2`, `5TH`) |
+| `X` | Audition selected step |
+| `SELECT` | Switch focus between **16-Step Grid** and **Pattern Settings** (`PAT`, `BPM`, `LEN`, `SWG`, `GATE`, `GEN`, `CLR`) |
+| `START` | Start / stop sequencer playback |
 
 ## `LFO` Page
 

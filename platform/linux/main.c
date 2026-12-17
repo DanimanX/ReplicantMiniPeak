@@ -201,11 +201,267 @@ static void arp_process_block(rmp_app* app, size_t frames)
     }
 }
 
+/* ---------- Built-in 16-step sequencer ---------- */
+
+static uint32_t seq_rand(rmp_app* app)
+{
+    uint32_t x = app->seq_rng ? app->seq_rng : 0x12345678u;
+    x ^= x << 13;
+    x ^= x >> 17;
+    x ^= x << 5;
+    app->seq_rng = x;
+    return x;
+}
+
+void seq_clear_pattern(rmp_app* app, int pat_idx)
+{
+    int i;
+    rmp_seq_pattern* p;
+    if (pat_idx < 0 || pat_idx >= RMP_SEQ_PATTERNS) return;
+    p = &app->seq_pats[pat_idx];
+    for (i = 0; i < RMP_SEQ_STEPS; ++i) {
+        p->steps[i].note = 48; /* C3 */
+        p->steps[i].active = 0;
+        p->steps[i].accent = 0;
+        p->steps[i].tie = 0;
+        p->steps[i].chord = 0;
+    }
+    p->length = 16;
+    p->swing = 50;
+    p->gate = 65;
+}
+
+void seq_generate_pattern(rmp_app* app, int pat_idx)
+{
+    /* C minor pentatonic / natural minor degrees */
+    static const int scale[7] = { 0, 2, 3, 5, 7, 8, 10 };
+    int i, root = (app->play_octave + 1) * 12;
+    rmp_seq_pattern* p;
+    if (pat_idx < 0 || pat_idx >= RMP_SEQ_PATTERNS) return;
+    if (root < 36) root = 36;
+    if (root > 60) root = 60;
+    p = &app->seq_pats[pat_idx];
+    p->length = 16;
+    p->swing = (uint8_t)(50 + (seq_rand(app) % 4) * 3);
+    p->gate = 65;
+    for (i = 0; i < RMP_SEQ_STEPS; ++i) {
+        uint32_t r = seq_rand(app);
+        int deg = scale[r % 7];
+        int oct = ((r >> 4) % 5 == 0) ? 12 : 0;
+        p->steps[i].note = (uint8_t)(root + deg + oct);
+        p->steps[i].active = (uint8_t)(((i & 3) == 0) ? 1 : ((r >> 8) % 100 < 62));
+        p->steps[i].accent = (uint8_t)(p->steps[i].active && ((r >> 16) % 100 < 28));
+        p->steps[i].tie = (uint8_t)(p->steps[i].active && !p->steps[i].accent && ((r >> 20) % 100 < 18));
+        p->steps[i].chord = 0;
+    }
+}
+
+void seq_init_defaults(rmp_app* app)
+{
+    static const uint8_t p1_notes[16] = {
+        36, 36, 48, 36,  39, 36, 43, 36,  41, 36, 43, 46,  48, 43, 39, 38
+    };
+    static const uint8_t p1_on[16] = {
+        1, 0, 1, 1,  1, 0, 1, 1,  1, 0, 1, 0,  1, 1, 1, 0
+    };
+    static const uint8_t p1_acc[16] = {
+        1, 0, 0, 0,  1, 0, 0, 0,  1, 0, 0, 0,  1, 0, 0, 0
+    };
+    static const uint8_t p1_tie[16] = {
+        0, 0, 0, 1,  0, 0, 0, 0,  0, 0, 1, 0,  0, 0, 0, 0
+    };
+    int i, k;
+    app->seq_rng = 0x5EED1234u;
+    for (k = 0; k < RMP_SEQ_PATTERNS; ++k)
+        seq_clear_pattern(app, k);
+
+    /* Pattern 1: driving C-minor synth bassline */
+    for (i = 0; i < 16; ++i) {
+        app->seq_pats[0].steps[i].note = p1_notes[i];
+        app->seq_pats[0].steps[i].active = p1_on[i];
+        app->seq_pats[0].steps[i].accent = p1_acc[i];
+        app->seq_pats[0].steps[i].tie = p1_tie[i];
+        app->seq_pats[0].steps[i].chord = 0;
+    }
+    app->seq_pats[0].length = 16;
+    app->seq_pats[0].swing = 54;
+    app->seq_pats[0].gate = 65;
+
+    /* Pattern 2: lush polyphonic pad chords (Cm -> Ab -> Bb -> Cm7) */
+    {
+        static const uint8_t c_root[4] = { 48, 44, 46, 48 };
+        static const uint8_t c_type[4] = { 1, 2, 2, 3 }; /* MIN, MAJ, MAJ, MIN7 */
+        for (i = 0; i < 16; ++i) {
+            int bar = i / 4;
+            app->seq_pats[1].steps[i].note = c_root[bar];
+            app->seq_pats[1].steps[i].chord = c_type[bar];
+            app->seq_pats[1].steps[i].active = (i % 4 == 0) ? 1 : 0;
+            app->seq_pats[1].steps[i].accent = (i == 0) ? 1 : 0;
+            app->seq_pats[1].steps[i].tie = (i % 4 != 3) ? 1 : 0;
+        }
+        app->seq_pats[1].length = 16;
+        app->seq_pats[1].swing = 50;
+        app->seq_pats[1].gate = 85;
+    }
+}
+
+void app_save_sequences(const rmp_app* app)
+{
+    char path[600], tmp[612];
+    FILE* f;
+    int p, i;
+    snprintf(path, sizeof(path), "%s/sequences.cfg", app->home_dir);
+    snprintf(tmp, sizeof(tmp), "%s.tmp", path);
+    f = fopen(tmp, "w");
+    if (!f) return;
+    fprintf(f, "RMPSEQ1 %d\n", (int)app->seq_pat);
+    for (p = 0; p < RMP_SEQ_PATTERNS; ++p) {
+        const rmp_seq_pattern* pat = &app->seq_pats[p];
+        fprintf(f, "P %d %u %u %u\n", p, pat->length, pat->swing, pat->gate);
+        for (i = 0; i < RMP_SEQ_STEPS; ++i) {
+            const rmp_seq_step* st = &pat->steps[i];
+            fprintf(f, "S %d %d %u %u %u %u %u\n",
+                    p, i, st->note, st->active, st->accent, st->tie, st->chord);
+        }
+    }
+    fclose(f);
+    rename(tmp, path);
+}
+
+void app_load_sequences(rmp_app* app)
+{
+    char path[600], line[128];
+    FILE* f;
+    snprintf(path, sizeof(path), "%s/sequences.cfg", app->home_dir);
+    f = fopen(path, "r");
+    if (!f) return;
+    while (fgets(line, sizeof(line), f)) {
+        int p, i, a, b, c, d, e;
+        if (sscanf(line, "RMPSEQ1 %d", &p) == 1 && p >= 0 && p < RMP_SEQ_PATTERNS) {
+            app->seq_pat = p;
+        } else if (sscanf(line, "P %d %d %d %d", &p, &a, &b, &c) == 4 &&
+                   p >= 0 && p < RMP_SEQ_PATTERNS) {
+            app->seq_pats[p].length = (uint8_t)(a < 1 ? 1 : (a > 16 ? 16 : a));
+            app->seq_pats[p].swing  = (uint8_t)(b < 50 ? 50 : (b > 75 ? 75 : b));
+            app->seq_pats[p].gate   = (uint8_t)(c < 20 ? 20 : (c > 95 ? 95 : c));
+        } else if (sscanf(line, "S %d %d %d %d %d %d %d", &p, &i, &a, &b, &c, &d, &e) == 7 &&
+                   p >= 0 && p < RMP_SEQ_PATTERNS && i >= 0 && i < RMP_SEQ_STEPS) {
+            app->seq_pats[p].steps[i].note   = (uint8_t)(a < 24 ? 24 : (a > 96 ? 96 : a));
+            app->seq_pats[p].steps[i].active = (uint8_t)(b ? 1 : 0);
+            app->seq_pats[p].steps[i].accent = (uint8_t)(c ? 1 : 0);
+            app->seq_pats[p].steps[i].tie    = (uint8_t)(d ? 1 : 0);
+            app->seq_pats[p].steps[i].chord  = (uint8_t)(e < 0 ? 0 : (e > CHORD_COUNT ? CHORD_COUNT : e));
+        }
+    }
+    fclose(f);
+}
+
+static void seq_release_active(rmp_app* app)
+{
+    int i;
+    for (i = 0; i < app->seq_active_count; ++i)
+        rmp_note_off(app->synth, (uint8_t)app->seq_active_notes[i], 2);
+    app->seq_active_count = 0;
+}
+
+static void seq_trigger_step(rmp_app* app, const rmp_seq_step* st)
+{
+    int i;
+    float vel;
+    if (!st->active) {
+        if (!app->seq_tied_from_prev)
+            seq_release_active(app);
+        return;
+    }
+    seq_release_active(app);
+    vel = st->accent ? 0.96f : 0.70f;
+    if (st->chord == 0 || st->chord > CHORD_COUNT) {
+        rmp_note_on(app->synth, st->note, vel, 2);
+        app->seq_active_notes[0] = st->note;
+        app->seq_active_count = 1;
+    } else {
+        int ci = st->chord - 1;
+        int n = 4;
+        for (i = 0; i < n; ++i) {
+            int note = st->note + CHORD_INT[ci][i];
+            if (note > 120) note = 120;
+            rmp_note_on(app->synth, (uint8_t)note, vel * 0.85f, 2);
+            app->seq_active_notes[app->seq_active_count++] = note;
+        }
+    }
+}
+
+static void seq_process_block(rmp_app* app, size_t frames)
+{
+    int on = app->seq_on;
+    int pidx = app->seq_pat;
+    const rmp_seq_pattern* pat;
+    int bpm = app->arp_bpm;
+    int len, step;
+    double base_step, step_len, swing_ratio, gate_frac;
+
+    if (!on) {
+        if (app->seq_was_on) {
+            seq_release_active(app);
+            app->seq_was_on = 0;
+            app->seq_gate_open = 0;
+            app->seq_tied_from_prev = 0;
+        }
+        return;
+    }
+    if (pidx < 0 || pidx >= RMP_SEQ_PATTERNS) pidx = 0;
+    pat = &app->seq_pats[pidx];
+    len = pat->length < 1 ? 1 : (pat->length > RMP_SEQ_STEPS ? RMP_SEQ_STEPS : pat->length);
+    if (bpm < 50) bpm = 50;
+    if (bpm > 220) bpm = 220;
+    base_step = (double)app->sample_rate * 60.0 / (double)bpm / 4.0;
+    swing_ratio = (double)(pat->swing < 50 ? 50 : (pat->swing > 75 ? 75 : pat->swing)) / 50.0;
+    gate_frac = (double)(pat->gate < 20 ? 20 : (pat->gate > 95 ? 95 : pat->gate)) / 100.0;
+
+    if (!app->seq_was_on) {
+        app->seq_was_on = 1;
+        app->seq_step = 0;
+        app->seq_phase_samples = 0.0;
+        app->seq_tied_from_prev = 0;
+        app->seq_gate_open = pat->steps[0].active;
+        seq_trigger_step(app, &pat->steps[0]);
+    }
+
+    step = app->seq_step % len;
+    step_len = (step & 1) ? base_step * (2.0 - swing_ratio) : base_step * swing_ratio;
+    app->seq_phase_samples += (double)frames;
+
+    if (app->seq_gate_open && !pat->steps[step].tie && app->seq_phase_samples >= step_len * gate_frac) {
+        seq_release_active(app);
+        app->seq_gate_open = 0;
+    }
+    if (app->seq_phase_samples >= step_len) {
+        int prev_tie = pat->steps[step].tie;
+        app->seq_phase_samples -= step_len;
+        step = (step + 1) % len;
+        app->seq_step = step;
+        app->seq_tied_from_prev = prev_tie;
+        if (pat->steps[step].active) {
+            app->seq_gate_open = 1;
+            seq_trigger_step(app, &pat->steps[step]);
+        } else if (!prev_tie) {
+            seq_release_active(app);
+            app->seq_gate_open = 0;
+        }
+    }
+}
+
 static void audio_callback(void* userdata, Uint8* stream, int len)
 {
     rmp_app* app = (rmp_app*)userdata;
     size_t frames = (size_t)len / (sizeof(int16_t) * 2);
-    arp_process_block(app, frames);
+    if (app->seq_on) {
+        if (app->arp_was_on) { arp_release_active(app); app->arp_was_on = 0; }
+        seq_process_block(app, frames);
+    } else {
+        if (app->seq_was_on) { seq_release_active(app); app->seq_was_on = 0; }
+        arp_process_block(app, frames);
+    }
     rmp_render_s16(app->synth, (int16_t*)stream, frames);
 }
 
@@ -394,6 +650,7 @@ static void run_tour(rmp_app* app, const char* out_dir)
 
     struct { const char* name; int page; int mod; int setup; int preset; int warm; } shots[] = {
         { "play",  PAGE_PLAY,  0, 0, 2,  16000 }, /* WIDE SAW STACK - vivid scope */
+        { "seq",   PAGE_SEQ,   0, 0, 1,  12000 }, /* PEAK BASS - 16-step sequencer */
         { "osc",   PAGE_OSC,   0, 0, 3,  12000 }, /* GLASS PAD - wavetables */
         { "flt",   PAGE_FLT,   0, 0, 6,  10000 }, /* ACID LEAD - resonant LP24 */
         { "env",   PAGE_ENV,   0, 0, 3,  10000 }, /* GLASS PAD - long AHDSR */
@@ -406,6 +663,8 @@ static void run_tour(rmp_app* app, const char* out_dir)
 
     app->arp_on = 1;
     app->arp_step = 4;
+    app->seq_on = 1;
+    app->seq_step = 6;
 
     for (i = 0; i < (int)(sizeof(shots) / sizeof(shots[0])); ++i) {
         int p = shots[i].preset;
@@ -510,7 +769,9 @@ int main(int argc, char** argv)
     mkdir_p(app.home_dir);
     snprintf(preset_dir, sizeof(preset_dir), "%s/presets", app.home_dir);
     mkdir_p(preset_dir);
+    seq_init_defaults(&app);
     load_settings(&app, &last_preset);
+    app_load_sequences(&app);
     if (eco_override >= 0) {
         app.eco_mode = eco_override;
         if (!eco_override && app.max_poly < 8) app.max_poly = 8;
@@ -589,6 +850,7 @@ int main(int argc, char** argv)
     }
 
     app_save_settings(&app);
+    app_save_sequences(&app);
     midi_linux_stop();
     close_audio(&app);
     input_shutdown();

@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/replicantminipeak-tour.gif" alt="Real SDL2 640x480 UI tour of ReplicantMiniPeak cycling through PLAY, OSC, FLT, ENV, LFO, MOD MATRIX, FX, PATCH and SETUP" width="540">
+  <img src="assets/replicantminipeak-tour.gif" alt="Real SDL2 640x480 UI tour of ReplicantMiniPeak cycling through PLAY, SEQ, OSC, FLT, ENV, LFO, MOD MATRIX, FX, PATCH and SETUP" width="540">
 </p>
 <p align="center"><em>Real-time 640×480 monochrome OLED UI captured directly from the compiled SDL2 binary. (The hero banner, cover art, and app icon in <code>assets/</code> are AI-generated promotional artwork.)</em></p>
 
@@ -39,6 +39,7 @@ It reuses `peak-core` unchanged as a static Rust library (`peak-ffi`) wrapped by
   - **Studio FX Chain**: Global Distortion, Multi-Tap BBD / 3-Phase Ensemble Chorus, Stereo Ratio Tape Delay, and Modulated Jon Dattorro Hall/Plate Reverb.
   - **All 92 parameters** exposed via a lock-free atomic shadow with SPSC event rings (UI, MIDI, and sample-accurate arpeggiator).
 - **Playable Standalone or via USB MIDI:**
+  - Dedicated **16-step sequencer (`SEQ` page)** with 4 persistent patterns (`sequences.cfg`), per-step pitch (`C1..C7`), gate, accent, tie/legato, optional chord voicing (`NOTE`, `MIN`, `MAJ`, `MIN7`, `MAJ7`, `SUS2`, `5TH`), length (`1..16`), swing (`50..75%`), gate length (`20..95%`), and a musical minor-scale random pattern generator.
   - Built-in **2-octave virtual OLED keyboard** and **sample-accurate 16-step arpeggiator** (`UP`, `DOWN`, `UP/DN`, `CHORD` across 6 chord types, `50..220 BPM`).
   - **USB MIDI host**: hot-plugs any class-compliant USB MIDI controller via `/dev/snd/midiC*D*` (no `libasound` needed), supporting notes, pitch bend, aftertouch, mod wheel, standard CCs, and program change.
   - **USB MIDI device mode**: optional `f_midi` gadget script (`scripts/usb_midi_gadget.sh`) so a PC/DAW sees the console as `ReplicantMiniPeak`.
@@ -52,17 +53,17 @@ It reuses `peak-core` unchanged as a static Rust library (`peak-ffi`) wrapped by
 
 ## Real UI Screenshots (640×480 SDL2)
 
-| `PLAY` (Oscilloscope, Keyboard, Arp) | `OSC` (3 NCOs + Live Wavetables) |
+| `PLAY` (Oscilloscope, Keyboard, Arp) | `SEQ` (16-Step Sequencer) |
 |---|---|
-| ![PLAY page](assets/screenshot-play.png) | ![OSC page](assets/screenshot-osc.png) |
-| **`FLT` (OTA Filter Response)** | **`ENV` (3× AHDSR Envelopes)** |
-| ![FLT page](assets/screenshot-flt.png) | ![ENV page](assets/screenshot-env.png) |
-| **`LFO` (LFO 1–4)** | **`MOD MATRIX` (16 Slots)** |
-| ![LFO page](assets/screenshot-lfo.png) | ![MOD MATRIX page](assets/screenshot-mod.png) |
-| **`FX` (Dist / Chorus / Delay / Reverb)** | **`PATCH` (32 Presets + `.syx` Import)** |
-| ![FX page](assets/screenshot-fx.png) | ![PATCH page](assets/screenshot-patch.png) |
-| **`SETUP` (Voice & Handheld)** | **`LOCKED` (Firmware Gate)** |
-| ![SETUP page](assets/screenshot-setup.png) | ![LOCKED screen](assets/screenshot-locked.png) |
+| ![PLAY page](assets/screenshot-play.png) | ![SEQ page](assets/screenshot-seq.png) |
+| **`OSC` (3 NCOs + Live Wavetables)** | **`FLT` (OTA Filter Response)** |
+| ![OSC page](assets/screenshot-osc.png) | ![FLT page](assets/screenshot-flt.png) |
+| **`ENV` (3× AHDSR Envelopes)** | **`LFO` (LFO 1–4)** |
+| ![ENV page](assets/screenshot-env.png) | ![LFO page](assets/screenshot-lfo.png) |
+| **`MOD MATRIX` (16 Slots)** | **`FX` (Dist / Chorus / Delay / Reverb)** |
+| ![MOD MATRIX page](assets/screenshot-mod.png) | ![FX page](assets/screenshot-fx.png) |
+| **`PATCH` (32 Presets + `.syx` Import)** | **`SETUP` (Voice & Handheld)** |
+| ![PATCH page](assets/screenshot-patch.png) | ![SETUP page](assets/screenshot-setup.png) |
 
 ## Target ARM Hardware
 
@@ -169,7 +170,7 @@ assets/            Promotional artwork (Nano Banana) + real 640x480 SDL2 capture
 - Native headless render benchmark (`rmp_render`, 8 s stereo @ 48 kHz, 4-voice chord progression on `GLASS PAD` with Dattorro reverb, chorus & delay, Apple M4 single thread):
   - **`1X ECO`**: **29.1× realtime** (0.275 s CPU for 8 s audio)
   - **`2X HQ`**: **17.4× realtime** (0.460 s CPU for 8 s audio)
-- All 10 UI states (`PLAY`, `OSC`, `FLT`, `ENV`, `LFO`, `MOD`, `FX`, `PATCH`, `SETUP`, `LOCKED`) were rendered from the real SDL2 binary at `640×480` via `--tour` and visually verified.
+- All 11 UI states (`PLAY`, `SEQ`, `OSC`, `FLT`, `ENV`, `LFO`, `MOD`, `FX`, `PATCH`, `SETUP`, `LOCKED`) were rendered from the real SDL2 binary at `640×480` via `--tour` and visually verified.
 
 ## Credits & Artwork
 

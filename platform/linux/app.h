@@ -12,6 +12,7 @@
 
 enum {
     PAGE_PLAY = 0,
+    PAGE_SEQ,
     PAGE_OSC,
     PAGE_FLT,
     PAGE_ENV,
@@ -20,6 +21,24 @@ enum {
     PAGE_PATCH,
     PAGE_COUNT
 };
+
+#define RMP_SEQ_STEPS    16
+#define RMP_SEQ_PATTERNS 4
+
+typedef struct {
+    uint8_t note;    /* MIDI note 24..96 */
+    uint8_t active;  /* 0 = rest, 1 = gate on */
+    uint8_t accent;  /* 0 = normal, 1 = accented velocity */
+    uint8_t tie;     /* 0 = retrigger, 1 = tie/legato into next step */
+    uint8_t chord;   /* 0 = NOTE, 1..6 = CHORD_* + 1 */
+} rmp_seq_step;
+
+typedef struct {
+    rmp_seq_step steps[RMP_SEQ_STEPS];
+    uint8_t      length; /* 1..16 */
+    uint8_t      swing;  /* 50..75 (%) */
+    uint8_t      gate;   /* 20..95 (%) */
+} rmp_seq_pattern;
 
 enum {
     ARP_UP = 0,
@@ -84,6 +103,21 @@ typedef struct {
     double            arp_phase_samples;
     int               arp_gate_open;
 
+    /* Built-in 16-step polyphonic-chord sequencer */
+    rmp_seq_pattern   seq_pats[RMP_SEQ_PATTERNS];
+    volatile int      seq_on;
+    volatile int      seq_pat;        /* 0..RMP_SEQ_PATTERNS-1 */
+    volatile int      seq_step;       /* 0..15 playhead */
+    int               seq_focus;      /* 0 = steps grid, 1 = pattern settings */
+    int               seq_cfg_col;    /* 0=PAT, 1=BPM, 2=LEN, 3=SWG, 4=GATE, 5=GEN, 6=CLR */
+    int               seq_active_notes[4];
+    int               seq_active_count;
+    int               seq_was_on;
+    double            seq_phase_samples;
+    int               seq_gate_open;
+    int               seq_tied_from_prev;
+    uint32_t          seq_rng;
+
     /* On-screen patch save naming */
     int               naming;
     char              name_buf[25];
@@ -100,6 +134,11 @@ void app_unlock_audio(rmp_app* app);
 void app_toast(rmp_app* app, const char* msg, double sec);
 void app_load_preset(rmp_app* app, int idx);
 void app_save_settings(const rmp_app* app);
+void app_save_sequences(const rmp_app* app);
+void app_load_sequences(rmp_app* app);
+void seq_init_defaults(rmp_app* app);
+void seq_generate_pattern(rmp_app* app, int pat_idx);
+void seq_clear_pattern(rmp_app* app, int pat_idx);
 int  app_scan_firmware(rmp_app* app, const char* explicit_path);
 int  app_import_syx_dir(rmp_app* app);
 
