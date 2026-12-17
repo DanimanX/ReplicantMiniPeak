@@ -1,0 +1,16 @@
+[package]
+name = "peak-ffi"
+description = "C FFI static library wrapping peak-core for ReplicantMiniPeak"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+
+[lib]
+name = "peak_ffi"
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+peak-core = { workspace = true }

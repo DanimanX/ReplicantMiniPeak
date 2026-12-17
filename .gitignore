@@ -1,0 +1,23 @@
+/target/
+/build/
+/build-*/
+/dist/
+/demo/
+*.o
+*.a
+*.bmp
+*.raw
+*.wav
+*.log
+log.txt
+settings.cfg
+.DS_Store
+
+# Never commit proprietary Novation Peak firmware images.
+# The 11 bundled PeakDist03 community patches are explicitly kept.
+*.syx
+!PeakDist03/*.syx
+firmware/*
+!firmware/.gitkeep
+presets/*
+!presets/.gitkeep

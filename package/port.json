@@ -1,0 +1,19 @@
+{
+    "version": 2,
+    "name": "replicantminipeak.zip",
+    "items": ["ReplicantMiniPeak.sh", "replicantminipeak"],
+    "items_opt": null,
+    "attr": {
+        "title": "ReplicantMiniPeak",
+        "porter": ["DanimanX"],
+        "desc": "Portable 3-oscillator wavetable synthesizer inspired by the Novation Peak, powered by the ReplicantPeak Rust DSP core with an authentic monochrome OLED interface, 16-slot mod matrix, built-in arpeggiator, and USB MIDI.",
+        "inst": "Copy your genuine Novation Peak firmware .syx image into replicantminipeak/firmware/ (or run scripts/fetch-firmware.sh). Plug a USB MIDI controller into USB-C (OTG) or play using the built-in keyboard and arpeggiator.",
+        "genres": ["other"],
+        "image": null,
+        "rtr": false,
+        "exp": false,
+        "runtime": null,
+        "reqs": [],
+        "arch": ["aarch64"]
+    }
+}

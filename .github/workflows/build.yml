@@ -1,0 +1,161 @@
+name: build
+
+on:
+  push:
+    branches: [main]
+    tags: ['[0-9]+.[0-9]+.[0-9]+', 'v[0-9]+.[0-9]+.[0-9]+']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native:
+    name: linux-x86_64
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            cmake ninja-build pkg-config libsdl2-dev libsdl2-2.0-0
+
+      - name: Setup Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-x86_64-${{ hashFiles('**/Cargo.toml') }}
+
+      - name: Test Rust workspace
+        run: cargo test --workspace
+
+      - name: Build peak-ffi staticlib
+        run: cargo build --release -p peak-ffi
+
+      - name: Configure CMake
+        run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Test C FFI
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Headless render smoke test
+        run: |
+          mkdir -p /tmp/rmpout
+          ./build/rmp_render --synthetic-fw --eco --seconds 2 -o /tmp/rmpout/demo.wav
+          test -s /tmp/rmpout/demo.wav
+
+      - name: Package native
+        run: |
+          VER="${GITHUB_REF_NAME}"
+          case "$GITHUB_REF" in refs/tags/*) ;; *) VER="dev-${GITHUB_SHA::7}" ;; esac
+          NAME="ReplicantMiniPeak-${VER#v}-linux-x86_64"
+          mkdir -p "dist/$NAME/firmware" "dist/$NAME/presets"
+          cp build/replicantminipeak build/rmp_render build/rmp_test "dist/$NAME/"
+          cp scripts/fetch-firmware.sh "dist/$NAME/"
+          cp README.md LICENSE "dist/$NAME/"
+          cp -r docs "dist/$NAME/docs"
+          cp -r assets "dist/$NAME/assets"
+          (cd dist && tar czf "$NAME.tar.gz" "$NAME")
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-x86_64
+          path: dist/ReplicantMiniPeak-*.tar.gz
+          if-no-files-found: error
+
+  aarch64:
+    name: linux-aarch64-portmaster
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install cross build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            clang lld llvm cmake pkg-config xz-utils zip
+
+      - name: Setup Rust toolchain (aarch64-unknown-linux-gnu)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-gnu
+
+      - name: Cache Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: ${{ runner.os }}-cargo-aarch64-${{ hashFiles('**/Cargo.toml') }}
+
+      - name: Build peak-ffi staticlib (aarch64, Cortex-A53 tuned)
+        env:
+          RUSTFLAGS: "-C target-cpu=cortex-a53"
+        run: cargo build --release --target aarch64-unknown-linux-gnu -p peak-ffi
+
+      - name: Build arm64 sysroot (Debian bullseye, glibc 2.31 + SDL 2.0.14)
+        run: scripts/make_sysroot.sh build/sysroot-arm64
+
+      - name: Configure aarch64
+        run: |
+          cmake -S . -B build-arm64 \
+            -DCMAKE_TOOLCHAIN_FILE=cmake/aarch64-clang.cmake \
+            -DRMP_SYSROOT="$PWD/build/sysroot-arm64" \
+            -DRMP_RUST_LIB="$PWD/target/aarch64-unknown-linux-gnu/release/libpeak_ffi.a" \
+            -DRMP_TARGET_A53=ON \
+            -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build aarch64
+        run: cmake --build build-arm64 --parallel
+
+      - name: Check aarch64 binary
+        run: |
+          file build-arm64/replicantminipeak
+          readelf -V build-arm64/replicantminipeak | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -5
+
+      - name: Package PortMaster zip
+        run: |
+          VER="${GITHUB_REF_NAME}"
+          case "$GITHUB_REF" in refs/tags/*) ;; *) VER="dev-${GITHUB_SHA::7}" ;; esac
+          scripts/package.sh build-arm64 "dist/ReplicantMiniPeak-${VER#v}-aarch64.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-aarch64
+          path: dist/ReplicantMiniPeak-*-aarch64.zip
+          if-no-files-found: error
+
+  release:
+    name: release
+    needs: [native, aarch64]
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+          merge-multiple: true
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -l artifacts
+          gh release create "$GITHUB_REF_NAME" artifacts/* \
+            --title "ReplicantMiniPeak $GITHUB_REF_NAME" \
+            --notes-file RELEASE_NOTES.md
